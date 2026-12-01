@@ -61,8 +61,12 @@ def wait_ui(page: Page) -> None:
     page.wait_for_timeout(3000)
 
 
-def plugin_errors(errors: list[str]) -> list[str]:
-    return [e for e in errors if "simplyprint" in e.lower()]
+def page_errors(errors: list[str]) -> list[str]:
+    # Uncaught exceptions. OctoPrint bundles plugin JavaScript, so their
+    # messages can't be attributed by file; there should be none at all.
+    # (Console "Failed to load resource" 403s are OctoPrint polling before
+    # login and are ignored.)
+    return [e for e in errors if e.startswith("pageerror")]
 
 
 def main() -> int:
@@ -145,8 +149,8 @@ def main() -> int:
         s = settings(page)
         port = s.get("plugins", {}).get("SimplyPrint", {}).get("public_port")
         check("public_port is the browser's port", str(port) == URL.rsplit(":", 1)[1].strip("/"), port)
-        check("no JavaScript errors from the plugin (admin)", not plugin_errors(errors),
-              plugin_errors(errors))
+        check("no uncaught JavaScript errors (admin, incl. first-run wizard)", not page_errors(errors),
+              page_errors(errors))
         ctx.close()
 
         # --- Read-only user: no send_port attempt, no errors ----------------
@@ -168,8 +172,8 @@ def main() -> int:
         page.wait_for_timeout(3000)
         check("read-only user's page load does not call send_port",
               not [c for c in v_calls if "send_port=" in c[1]], v_calls)
-        check("no JavaScript errors from the plugin (read-only user)", not plugin_errors(v_errors),
-              plugin_errors(v_errors))
+        check("no uncaught JavaScript errors (read-only user)", not page_errors(v_errors),
+              page_errors(v_errors))
         page.screenshot(path=f"{RESULTS}/readonly-user.png", full_page=True)
 
         with open(f"{RESULTS}/browser-errors.json", "w") as f:
