@@ -26,6 +26,7 @@ import requests
 import sentry_sdk
 import serial
 import tornado
+from octoprint.access.permissions import Permissions
 from octoprint.events import Events
 from octoprint.util.commandline import CommandlineError
 
@@ -287,12 +288,27 @@ class SimplyPrint(
             "message": ["payload"], # Inject websocket messages
         }
 
+    # SimpleApi mixin
+    #
+    # OctoPrint >= 1.11.2 rejects anonymous requests when this returns True.
+    # Older versions ignore it, so every handler below also checks the
+    # specific permission it needs.
+    def is_api_protected(self):
+        return True
+
     def on_api_command(self, command, data):
-        if command == "message" and self.simply_print.test:
+        if command == "message":
+            # Injects a raw websocket message, only meant for testing
+            # against the SimplyPrint test endpoint.
+            if not Permissions.ADMIN.can():
+                flask.abort(403)
+            if not self.simply_print.test:
+                flask.abort(400, description="Only available on the test endpoint")
             msg = json.dumps(data["payload"])
             # Generally we do NOT want to access methods marked
             # as private, however this is for testing only
             self.simply_print._process_message(msg)
+        return None
 
     # Send public port to outside system
     def send_port_ip(self, port=None):
@@ -300,48 +316,33 @@ class SimplyPrint(
         self._settings.save()
 
     def on_api_get(self, request):
-        if request.args is not None:
-            if request.args.get("install", default=None, type=None) is not None:
-                # Install
-                pass
-            if request.args.get("send_port", default=None, type=None) is not None:
-                # Send port to local scripts
-                port = str(request.args.get("send_port", default=None, type=None))
-                self.send_port_ip(port)
-            if request.args.get("rpi_id", default=None, type=None) is not None:
-                # Get RPI id
-                pass
-            if request.args.get("do_gcode", default=None, type=None) is not None:
-                # Execute GCODE
-                gcode_todo = str(request.args.get("do_gcode", default=None, type=None))
-                self._printer.commands(gcode_todo.split(","))
-            if request.args.get("power_controller", default=None, type=None) is not None:
-                # Power Controller
-                new_state = str(request.args.get("power_controller", default=None, type=None))
-                psu_state = ""
-                if new_state == "1":
-                    # Turn Power Controller on
-                    psu_state = "turnPSUOn"
-                elif new_state == "0":
-                    # Turn Power Controller off
-                    psu_state = "turnPSUOff"
-                elif new_state == "get":
-                    # Turn Power Controller off
-                    psu_state = "getPSUState"
+        args = request.args
+        if args is None:
+            return None
 
-                try:
-                    r = requests.post("http://localhost/api/plugin/psucontrol", data={"command": psu_state},
-                                      allow_redirects=True, verify=False)
-                    r.raise_for_status()
+        send_port = args.get("send_port")
+        do_gcode = args.get("do_gcode")
 
-                    # Parse
-                    try:
-                        json.loads(r.content)
-                    except json.JSONDecodeError:
-                        self._logger.error("Failed to format request response to JSON; %s", r.content)
-                        return False
-                except Exception:
-                    pass
+        # Check every permission before acting on anything, so a request that
+        # combines parameters can't run part of them.
+        if send_port is not None and not Permissions.SETTINGS.can():
+            flask.abort(403)
+        if do_gcode is not None and not Permissions.CONTROL.can():
+            flask.abort(403)
+
+        if send_port is not None:
+            # Sent by the plugin's own frontend with the port OctoPrint is
+            # reached on from the browser; empty means the default port.
+            if send_port != "" and (not send_port.isdigit() or not 0 < int(send_port) < 65536):
+                flask.abort(400, description="Invalid port")
+            self.send_port_ip(str(int(send_port)) if send_port else "")
+
+        if do_gcode is not None:
+            commands = [cmd.strip() for cmd in do_gcode.split(",") if cmd.strip()]
+            if commands:
+                self._printer.commands(commands)
+
+        return None
 
     # Blueprint mixin
     @octoprint.plugin.BlueprintPlugin.route("/can_reboot", methods=["GET"])
@@ -351,7 +352,12 @@ class SimplyPrint(
         return flask.jsonify({"can_reboot": can_reboot})
 
     def is_blueprint_protected(self):
+        # /can_reboot is read by local system scripts without a login. It only
+        # exposes whether a print is running and changes nothing.
         return False
+
+    def is_blueprint_csrf_protected(self):
+        return True
 
     # EventHandler mixin
     def on_event(self, event, payload):
