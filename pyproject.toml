@@ -23,8 +23,8 @@ dynamic = [
 [project.entry-points."octoprint.plugin"]
 SimplyPrint = "octoprint_simplyprint"
 
-[project.urls]
-Homepage = "https://simplyprint.io/"
+# No [project.urls]: OctoPrint 1.11.1 fails to load plugins that declare
+# project URLs. The homepage is set through __plugin_url__ instead.
 
 [project.optional-dependencies]
 develop = [

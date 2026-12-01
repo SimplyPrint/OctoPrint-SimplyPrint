@@ -440,6 +440,7 @@ class SimplyPrint(
 
 
 __plugin_name__ = "SimplyPrint Cloud"
+__plugin_url__ = "https://simplyprint.io/"
 __plugin_pythoncompat__ = ">=3.7,<4"
 # Remember to bump the version in setup.py as well
 __plugin_version__ = "4.2.3"
