@@ -30,8 +30,8 @@ import logging
 import logging.handlers
 import os.path
 import pathlib
-import re
 import threading
+import urllib.parse
 from queue import SimpleQueue
 from typing import (
     TYPE_CHECKING,
@@ -58,6 +58,7 @@ from octoprint_simplyprint.comm.monitor import Monitor
 from .constants import (
     LOGS_PROD_UPLOAD_URL,
     LOGS_TEST_UPLOAD_URL,
+    WS_ENDPOINT_OVERRIDE_ENV,
     WS_PROD_ENDPOINT,
     WS_TEST_ENDPOINT,
 )
@@ -102,6 +103,14 @@ class SimplyPrintWebsocket:
         self.connected = False
         self.last_connected = False
         self.is_set_up = self.settings.get(["is_set_up"])
+        self.ws_endpoint_override: str | None = (
+            os.environ.get(WS_ENDPOINT_OVERRIDE_ENV, "").rstrip("/") or None
+        )
+        if self.ws_endpoint_override:
+            self._logger.warning(
+                "Using SimplyPrint websocket endpoint override from %s: %s",
+                WS_ENDPOINT_OVERRIDE_ENV, self.ws_endpoint_override
+            )
         self._set_ws_url()
         self.ws_connected_server = "disconnected"
         self.is_online = False
@@ -364,13 +373,15 @@ class SimplyPrintWebsocket:
             if log_connect:
                 self._logger.info("Connecting To SimplyPrint: %s", url)
                 log_connect = False
-            url_start = self.connect_url[6:]
-            url_start_match = re.match(r"wss://([^/]+)", self.connect_url)
-            if url_start_match is not None:
-                url_start = url_start_match.group(1)
+            parsed_url = urllib.parse.urlsplit(self.connect_url)
+            reach_host = parsed_url.hostname or ""
+            # The production check has always probed port 80 of the WS host
+            reach_port = 80
+            if self.ws_endpoint_override:
+                reach_port = parsed_url.port or (443 if parsed_url.scheme == "wss" else 80)
             try:
                 reachable = await self._loop.run_in_executor(
-                    None, server_reachable, url_start, 80
+                    None, server_reachable, reach_host, reach_port
                 )
                 self.is_online = reachable
                 if self.is_online != self.last_is_online or self.connected != self.last_connected:
@@ -947,6 +958,8 @@ class SimplyPrintWebsocket:
                 self._save_item("printer_token", token)
         printer_id: str = self.settings.get(["printer_id"])
         ep = WS_TEST_ENDPOINT if self.test else WS_PROD_ENDPOINT
+        if self.ws_endpoint_override:
+            ep = self.ws_endpoint_override
         self.connect_url = f"{ep}/0/0"
         if token:
             if not printer_id:

@@ -19,6 +19,11 @@ SP_BACKEND_VERSION = "0.1"
 WS_TEST_ENDPOINT = f"wss://testws2.simplyprint.io/{SP_BACKEND_VERSION}/p"
 WS_PROD_ENDPOINT = f"wss://ws.simplyprint.io/{SP_BACKEND_VERSION}/p"
 
+# Development/testing only: replaces both endpoints above, e.g.
+# SIMPLYPRINT_WS_ENDPOINT=ws://127.0.0.1:8765/0.1/p. Read from the
+# environment of the OctoPrint process, never from settings.
+WS_ENDPOINT_OVERRIDE_ENV = "SIMPLYPRINT_WS_ENDPOINT"
+
 PLUGIN_INSTALL_URL = "https://github.com/SimplyPrint/OctoPrint-SimplyPrint/archive/master.zip"
 TEST_PLUGIN_INSTALL_URL = "https://github.com/Arksine/OctoPrint-SimplyPrint/dev-sp-websocket-20220414/master.zip"
 
