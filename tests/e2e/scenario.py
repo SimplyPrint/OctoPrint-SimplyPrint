@@ -385,6 +385,29 @@ async def cloud_flow(cloud: FakeCloud, anon: requests.Session) -> bool:
     check("can_reboot is false while printing",
           r.status_code == 200 and r.json() == {"can_reboot": False}, (r.status_code, r.text[:100]))
 
+    # Drop the connection mid-print: after reconnecting, the plugin must tell
+    # the cloud again that it is printing and resend the job info.
+    paths_before = len(cloud.connect_paths)
+    assert cloud.conn is not None
+    cloud.conn.close(1000, "e2e reconnect while printing")
+    deadline = time.monotonic() + 30
+    while time.monotonic() < deadline and len(cloud.connect_paths) == paths_before:
+        await asyncio.sleep(0.2)
+    reconnected = await cloud.wait_connect(f"{PRINTER_ID}/{TOKEN}", timeout=5) \
+        and len(cloud.connect_paths) > paths_before
+    m2 = cloud.mark()
+    if reconnected:
+        cloud.send("connected", {"in_setup": 0, "interval": FAST_INTERVALS, "name": "E2E Printer",
+                                 "region": "e2e"})
+    state = await cloud.wait_for("state_change", lambda d: d["new"] == "printing", since=m2,
+                                 timeout=15)
+    job = await cloud.wait_for("job_info", lambda d: d.get("job_id") == 78 or "progress" in d,
+                               since=m2, timeout=15)
+    check("reconnect while printing resends 'printing' state and job info",
+          reconnected and state is not None and job is not None,
+          {"reconnected": reconnected, "state": (state or {}).get("data"),
+           "job_info": (job or {}).get("data")})
+
     m2 = cloud.mark()
     cloud.demand("pause")
     msg = await cloud.wait_for("state_change", lambda d: d["new"] == "paused", since=m2, timeout=60)
