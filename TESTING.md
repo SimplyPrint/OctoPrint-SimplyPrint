@@ -64,6 +64,29 @@ What is covered (`tests/e2e/scenario.py`):
 * OctoPrint's log: no deprecation or security warnings for the plugin and no
   unexpected tracebacks from plugin code.
 
+### Upgrade from the previous release
+
+`tests/e2e/upgrade.sh` installs the previous release (4.2.3 by default) the way
+users have it, sets the printer up through a fake cloud, then updates to the
+current commit through OctoPrint's own Software Update plugin (its `/update`
+endpoint, i.e. the "Update" button) and restarts OctoPrint.
+
+```bash
+tests/e2e/upgrade.sh                     # OctoPrint 2.0.2/Py3.13, 1.11.7/Py3.11 (SimplyPi), 1.9.3/Py3.7
+tests/e2e/upgrade.sh 1.11.7:3.11         # one combination
+E2E_OLD_REF=4.2.2 tests/e2e/upgrade.sh   # upgrade from another release
+```
+
+It checks that the update installs cleanly (one distribution, no leftover
+files), that the printer reconnects with its saved id and token without a new
+setup, that settings survive, that cloud demands still work and that the new
+HTTP API protection applies. Both versions talk to the real production URL
+`wss://ws.simplyprint.io`: inside the container that hostname (and every other
+SimplyPrint and Sentry hostname) resolves to the fake cloud, which uses a TLS
+certificate from a CA the container trusts. Unlike `run.sh`, this needs network
+access, because pip fetches build dependencies from PyPI during the update, as
+it does on users' machines. Results go to `tests/e2e/results/upgrade/`.
+
 The plugin reads one development-only environment variable,
 `SIMPLYPRINT_WS_ENDPOINT`, which replaces the SimplyPrint websocket endpoint.
 The e2e tests use it to point the plugin at the fake cloud. It is never set in
