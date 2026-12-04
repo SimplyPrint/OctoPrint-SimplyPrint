@@ -95,13 +95,35 @@ $(function () {
                 $('#SimplyPrintWelcome').modal("show");
             }
 
-            if (self.settingsViewModel.settings.plugins.SimplyPrint.public_port() !== location.port) {
-                //Send it
-                OctoPrint.simpleApiGet("SimplyPrint?send_port=" + location.port);
-            }
+            reportPort();
 
             self.loading(false);
         };
+
+        // The user (and with it their permissions) may only be known after
+        // binding, so try again once they are.
+        self.onUserLoggedIn = function () {
+            reportPort();
+        };
+
+        self.onUserPermissionsChanged = function () {
+            reportPort();
+        };
+
+        // Tell the plugin which port OctoPrint is reached on from the browser,
+        // once per page load and only if it changed.
+        var portReported = false;
+        function reportPort() {
+            if (portReported || !canChangeSettings()) {
+                return;
+            }
+            portReported = true;
+            var spSettings = self.settingsViewModel.settings.plugins && self.settingsViewModel.settings.plugins.SimplyPrint;
+            if (spSettings && spSettings.public_port && spSettings.public_port() === location.port) {
+                return;
+            }
+            OctoPrint.simpleApiGet("SimplyPrint?send_port=" + location.port);
+        }
 
         self.onWizardFinish = function(){
             // Show the welcome dialog if corewizard was open
@@ -110,22 +132,49 @@ $(function () {
             }
         };
 
+        // send_port needs the SETTINGS permission on the server side
+        function canChangeSettings() {
+            try {
+                var vms = OctoPrint.coreui.viewmodels;
+                return !!vms.loginStateViewModel.hasPermission(vms.accessViewModel.permissions.SETTINGS);
+            } catch (e) {
+                return false;
+            }
+        }
+
         function SetupRecommended() {
             setTimeout(function () {
-                OctoPrint.coreui.viewmodels.usageViewModel.required = false;
-                OctoPrint.coreui.viewmodels.usageViewModel.setup(true);
-                OctoPrint.coreui.viewmodels.coreWizardOnlineCheckViewModel.required = false;
-                OctoPrint.coreui.viewmodels.coreWizardOnlineCheckViewModel.setup(true);
-                OctoPrint.coreui.viewmodels.coreWizardPluginBlacklistViewModel.required = false;
-                OctoPrint.coreui.viewmodels.coreWizardPluginBlacklistViewModel.setup(true);
+                var vms = OctoPrint.coreui.viewmodels;
+                // OctoPrint 2.0 renamed the "blacklist" wizard to "blocklist"
+                var blocklistVm = vms.coreWizardPluginBlocklistViewModel || vms.coreWizardPluginBlacklistViewModel;
+                var steps = [
+                    [vms.usageViewModel, "enableUsage"],
+                    [vms.coreWizardOnlineCheckViewModel, "enableOnlineCheck"],
+                    [blocklistVm, blocklistVm && blocklistVm.enablePluginBlocklist ? "enablePluginBlocklist" : "enablePluginBlacklist"]
+                ];
 
-                OctoPrint.coreui.viewmodels.usageViewModel.enableUsage();
-                OctoPrint.coreui.viewmodels.coreWizardOnlineCheckViewModel.enableOnlineCheck();
-                OctoPrint.coreui.viewmodels.coreWizardPluginBlacklistViewModel.enablePluginBlacklist();
-
-                OctoPrint.coreui.viewmodels.coreWizardOnlineCheckViewModel.active = false;
-                OctoPrint.coreui.viewmodels.coreWizardPluginBlacklistViewModel.active = false;
-                OctoPrint.coreui.viewmodels.coreWizardPluginBlacklistViewModel.active = false;
+                steps.forEach(function (step) {
+                    var vm = step[0], enable = step[1];
+                    if (!vm) {
+                        return;
+                    }
+                    try {
+                        vm.required = false;
+                        if (typeof vm.setup === "function") {
+                            vm.setup(true);
+                        }
+                        if (typeof vm[enable] === "function") {
+                            vm[enable]();
+                        }
+                        if (typeof vm.active === "function") {
+                            vm.active(false);
+                        } else {
+                            vm.active = false;
+                        }
+                    } catch (e) {
+                        console.error("SimplyPrint: could not apply recommended setting " + enable, e);
+                    }
+                });
             }, 100);
         }
 
@@ -190,7 +239,7 @@ $(function () {
             $("#wizard_plugin_corewizard_printerprofile, #wizard_plugin_corewizard_printerprofile_link").remove();
 
             //Recommended settings?
-            if ($("#wizard_plugin_tracking, #wizard_plugin_corewizard_onlinecheck, #wizard_plugin_corewizard_pluginblacklist").length) {
+            if ($("#wizard_plugin_tracking, #wizard_plugin_corewizard_onlinecheck, #wizard_plugin_corewizard_pluginblacklist, #wizard_plugin_corewizard_pluginblocklist").length) {
                 //The settings we're setting exists
                 $("#wizard_firstrun_start").append(`<hr><p>
                     Just interested in a quick setup? Use the SimplyPrint-recommended OctoPrint setup settings;
@@ -252,7 +301,7 @@ $(function () {
                     $("#wizard_plugin_backup_link, #wizard_plugin_backup").remove();
                     $("#wizard_plugin_tracking_link").remove();
                     $("#wizard_plugin_corewizard_onlinecheck_link").remove();
-                    $("#wizard_plugin_corewizard_pluginblacklist_link").remove();
+                    $("#wizard_plugin_corewizard_pluginblacklist_link, #wizard_plugin_corewizard_pluginblocklist_link").remove();
                     $(".button-next").trigger("click");
                 }).tooltip();
             }

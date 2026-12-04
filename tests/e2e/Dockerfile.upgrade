@@ -1,0 +1,46 @@
+# Upgrade test image: OctoPrint with an old plugin release installed, plus a
+# fake SimplyPrint cloud that answers for ws.simplyprint.io with a TLS
+# certificate from a CA this image trusts. Built by upgrade.sh; the build
+# context holds old.zip (the old release) and dist/<new version>.zip.
+ARG PYTHON_VERSION=3.13
+FROM python:${PYTHON_VERSION}-slim
+
+ARG OCTOPRINT_VERSION=2.0.2
+ARG EXTRA_PINS=""
+RUN apt-get update \
+    && apt-get install -y --no-install-recommends gcc libc6-dev openssl ca-certificates \
+    && rm -rf /var/lib/apt/lists/*
+RUN python -m venv /opt/octoprint \
+    && /opt/octoprint/bin/pip install --no-cache-dir --upgrade pip "setuptools>=68,<81" wheel \
+    && /opt/octoprint/bin/pip install --no-cache-dir "OctoPrint==${OCTOPRINT_VERSION}" "setuptools>=68,<81" ${EXTRA_PINS} \
+    && if /opt/octoprint/bin/python -c 'import sys; sys.exit(sys.version_info >= (3, 8))'; then \
+         /opt/octoprint/bin/pip install --no-cache-dir importlib_metadata; fi
+
+# The old release, installed like users do: pip on the source archive. The
+# old setup.py imports OctoPrint's setuptools helpers, so it builds against
+# the installed OctoPrint (pip falls back to that only without isolation).
+COPY old.zip /tmp/old.zip
+RUN /opt/octoprint/bin/pip install --no-cache-dir /tmp/old.zip \
+    || /opt/octoprint/bin/pip install --no-cache-dir --no-build-isolation /tmp/old.zip
+
+# Certificates for the fake ws.simplyprint.io, trusted by the system store
+# and by certifi (which tornado and requests use).
+RUN mkdir -p /opt/e2e-certs && cd /opt/e2e-certs \
+    && openssl req -x509 -newkey rsa:2048 -nodes -days 30 -subj "/CN=SimplyPrint e2e CA" \
+         -addext "basicConstraints=critical,CA:TRUE" -addext "keyUsage=critical,keyCertSign,cRLSign" \
+         -keyout ca.key -out ca.crt \
+    && openssl req -newkey rsa:2048 -nodes -subj "/CN=ws.simplyprint.io" \
+         -keyout server.key -out server.csr \
+    && printf "subjectAltName=DNS:ws.simplyprint.io\nextendedKeyUsage=serverAuth\nkeyUsage=critical,digitalSignature,keyEncipherment\nauthorityKeyIdentifier=keyid\n" > ext.cnf \
+    && openssl x509 -req -in server.csr -CA ca.crt -CAkey ca.key -CAcreateserial -days 30 \
+         -extfile ext.cnf -out server.crt \
+    && cp ca.crt /usr/local/share/ca-certificates/simplyprint-e2e-ca.crt \
+    && update-ca-certificates \
+    && cat ca.crt >> "$(/opt/octoprint/bin/python -c 'import certifi; print(certifi.where())')"
+
+COPY dist/ /dist/
+COPY scenario.py upgrade.py /e2e/
+
+ENV PATH=/opt/octoprint/bin:$PATH
+WORKDIR /e2e
+ENTRYPOINT ["python", "/e2e/upgrade.py"]

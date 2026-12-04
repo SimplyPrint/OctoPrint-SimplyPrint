@@ -14,3 +14,7 @@ SimplyPrint is a new cloud platform, and our mission is to make everything much 
   - Monitor your prints online _(livestream, print progress, estimated finish etc.)_
   
   Read more on [https://simplyprint.io/](https://simplyprint.io/)
+
+## Development
+
+See [TESTING.md](TESTING.md) for building an installable archive, trying a build on your own OctoPrint and running the end-to-end tests.

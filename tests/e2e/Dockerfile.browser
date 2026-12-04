@@ -1,0 +1,7 @@
+# Browser for the frontend test: Microsoft's Playwright image ships the
+# browsers; the Python package is installed here, at build time, because the
+# test itself runs without internet access.
+ARG PLAYWRIGHT_VERSION=1.56.0
+FROM mcr.microsoft.com/playwright/python:v${PLAYWRIGHT_VERSION}-noble
+ARG PLAYWRIGHT_VERSION
+RUN pip install --no-cache-dir --break-system-packages "playwright==${PLAYWRIGHT_VERSION}"
