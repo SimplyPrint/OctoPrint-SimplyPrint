@@ -443,7 +443,7 @@ __plugin_name__ = "SimplyPrint Cloud"
 __plugin_url__ = "https://simplyprint.io/"
 __plugin_pythoncompat__ = ">=3.7,<4"
 # Remember to bump the version in pyproject.toml as well
-__plugin_version__ = "4.3.0rc1"
+__plugin_version__ = "4.3.0"
 
 
 def __plugin_load__():

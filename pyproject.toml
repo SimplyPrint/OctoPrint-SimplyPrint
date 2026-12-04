@@ -6,7 +6,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "SimplyPrint"
-version = "4.3.0rc1"
+version = "4.3.0"
 description = "3D print online anywhere from (probably) the most user friendly all-in-one platform there is, from your computer or phone."
 authors = [
     { name = "SimplyPrint", email = "contact@simplyprint.io" },
